@@ -36,6 +36,7 @@
 
 #include <cstdio>
 #include <algorithm>
+#include <cerrno>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
@@ -45,6 +46,7 @@
 
 #include "client/s5run_client.h"
 #include "generators/s5run_generators.h"
+#include "include/s5run_globals.h"
 #include "server/s5run_server.h"
 
 #ifndef WSJCPP_APP_VERSION
@@ -197,7 +199,8 @@ void s5run_parse_args::print_server_usage() const {
   std::cout << "Options:" << std::endl;
   std::cout << "  [host:]port          optional positional listen address (default 7777)"
             << std::endl;
-  std::cout << "  --threads N           worker threads (default: hardware concurrency)" << std::endl;
+  std::cout << "  --threads N           worker threads (default: hardware concurrency, 1.."
+            << s5run::S5RUN_MAX_SERVER_THREADS << ")" << std::endl;
   std::cout << "  --queue               enable job queue (results stored in sqlite)" << std::endl;
   std::cout << "  --db PATH             job queue database (default s5run-queue.sqlite3)" << std::endl;
   std::cout << "  --ttl SECONDS         how long to keep job results (default 3600)" << std::endl;
@@ -279,7 +282,18 @@ int s5run_parse_args::cmd_server() {
     if (arg == "--listen" && i + 1 < m_arguments.size()) {
       listen = m_arguments[++i];
     } else if (arg == "--threads" && i + 1 < m_arguments.size()) {
-      threads = static_cast<size_t>(std::atoi(m_arguments[++i].c_str()));
+      const std::string &value = m_arguments[++i];
+      char *end = nullptr;
+      errno = 0;
+      long parsed = std::strtol(value.c_str(), &end, 10);
+      if (errno != 0 || end == value.c_str() || *end != '\0'
+          || parsed < 1 || parsed > s5run::S5RUN_MAX_SERVER_THREADS) {
+        std::cerr << "Invalid --threads value: " << value
+                  << " (expected an integer 1.." << s5run::S5RUN_MAX_SERVER_THREADS << ")" << std::endl << std::endl;
+        print_server_usage();
+        return 1;
+      }
+      threads = static_cast<size_t>(parsed);
     } else if (arg == "--queue") {
       queue_db = "srun-queue.sqlite3";
     } else if (arg == "--db" && i + 1 < m_arguments.size()) {

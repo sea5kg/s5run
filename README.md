@@ -60,7 +60,7 @@ Usage:
 
 Options:
   --listen [host:]port  listen address (default 0.0.0.0, e.g. --listen 7777 or --listen 0.0.0.0:7777)
-  --threads N           worker threads (default: hardware concurrency)
+  --threads N           worker threads (default: hardware concurrency, 1..1024)
   --queue               enable job queue (results stored in sqlite)
   --db PATH             job queue database (default s5run-queue.sqlite3)
   --ttl SECONDS         how long to keep job results (default 3600)
