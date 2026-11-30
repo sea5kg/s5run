@@ -114,6 +114,10 @@ public:
 
   virtual ExecResult execute(const std::string &script, const std::string &entry,
                              const std::vector<s5run::variable> &args) = 0;
+
+  // Wall-clock limit for one execute() call (script and host callbacks);
+  // a longer run is interrupted and reported as an error.
+  virtual void set_script_timeout_ms(int timeout_ms) = 0;
 };
 
 std::shared_ptr<IScriptEngine> make_quickjs_engine();

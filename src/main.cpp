@@ -96,6 +96,18 @@ bool s5run_parse_command::match(const std::string &arg) const {
   return false;
 }
 
+// Parses a decimal integer that must fit [min_value, max_value].
+static bool parse_int_range(const std::string &value, long min_value, long max_value, long &out) {
+  char *end = nullptr;
+  errno = 0;
+  long parsed = std::strtol(value.c_str(), &end, 10);
+  if (errno != 0 || end == value.c_str() || *end != '\0'
+      || parsed < min_value || parsed > max_value)
+    return false;
+  out = parsed;
+  return true;
+}
+
 // -----------------------------------------------------------------------
 // Application: parse args and dispatch commands
 // -----------------------------------------------------------------------
@@ -193,7 +205,7 @@ void s5run_parse_args::print_server_usage() const {
   std::cout << "s5run server - start the script server" << std::endl;
   std::cout << "" << std::endl;
   std::cout << "Usage:" << std::endl;
-  std::cout << "  " << m_bin << " server --listen [host:]port [--threads N] [--queue] [--db PATH] [--ttl SECONDS]"
+  std::cout << "  " << m_bin << " server --listen [host:]port [--threads N] [--timeout SECONDS] [--queue] [--db PATH] [--ttl SECONDS]"
             << std::endl;
   std::cout << "" << std::endl;
   std::cout << "Options:" << std::endl;
@@ -201,6 +213,9 @@ void s5run_parse_args::print_server_usage() const {
             << std::endl;
   std::cout << "  --threads N           worker threads (default: hardware concurrency, 1.."
             << s5run::S5RUN_MAX_SERVER_THREADS << ")" << std::endl;
+  std::cout << "  --timeout SECONDS     max script execution time (default: "
+            << s5run::S5RUN_DEFAULT_SCRIPT_TIMEOUT_SEC << ", 1.."
+            << s5run::S5RUN_MAX_SCRIPT_TIMEOUT_SEC << ")" << std::endl;
   std::cout << "  --queue               enable job queue (results stored in sqlite)" << std::endl;
   std::cout << "  --db PATH             job queue database (default s5run-queue.sqlite3)" << std::endl;
   std::cout << "  --ttl SECONDS         how long to keep job results (default 3600)" << std::endl;
@@ -276,6 +291,7 @@ int s5run_parse_args::cmd_server() {
     threads = 4;
   std::string queue_db;
   int queue_ttl = 3600;
+  int script_timeout = s5run::S5RUN_DEFAULT_SCRIPT_TIMEOUT_SEC;
 
   for (size_t i = 0; i < m_arguments.size(); ++i) {
     const std::string &arg = m_arguments[i];
@@ -283,17 +299,24 @@ int s5run_parse_args::cmd_server() {
       listen = m_arguments[++i];
     } else if (arg == "--threads" && i + 1 < m_arguments.size()) {
       const std::string &value = m_arguments[++i];
-      char *end = nullptr;
-      errno = 0;
-      long parsed = std::strtol(value.c_str(), &end, 10);
-      if (errno != 0 || end == value.c_str() || *end != '\0'
-          || parsed < 1 || parsed > s5run::S5RUN_MAX_SERVER_THREADS) {
+      long parsed = 0;
+      if (!parse_int_range(value, 1, s5run::S5RUN_MAX_SERVER_THREADS, parsed)) {
         std::cerr << "Invalid --threads value: " << value
                   << " (expected an integer 1.." << s5run::S5RUN_MAX_SERVER_THREADS << ")" << std::endl << std::endl;
         print_server_usage();
         return 1;
       }
       threads = static_cast<size_t>(parsed);
+    } else if (arg == "--timeout" && i + 1 < m_arguments.size()) {
+      const std::string &value = m_arguments[++i];
+      long parsed = 0;
+      if (!parse_int_range(value, 1, s5run::S5RUN_MAX_SCRIPT_TIMEOUT_SEC, parsed)) {
+        std::cerr << "Invalid --timeout value: " << value
+                  << " (expected an integer 1.." << s5run::S5RUN_MAX_SCRIPT_TIMEOUT_SEC << ")" << std::endl << std::endl;
+        print_server_usage();
+        return 1;
+      }
+      script_timeout = static_cast<int>(parsed);
     } else if (arg == "--queue") {
       queue_db = "srun-queue.sqlite3";
     } else if (arg == "--db" && i + 1 < m_arguments.size()) {
@@ -318,6 +341,7 @@ int s5run_parse_args::cmd_server() {
   s5run::server s;
   if (!queue_db.empty())
     s.enable_queue(queue_db, queue_ttl);
+  s.set_script_timeout(script_timeout);
   return s.run(listen, threads);
 }
 

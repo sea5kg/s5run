@@ -35,12 +35,14 @@
  ***********************************************************************************/
 
 #include "s5run_engine.h"
+#include "s5run_globals.h"
 
 extern "C" {
 
 #include "quickjs.h"
 }
 
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <map>
@@ -426,9 +428,13 @@ public:
                      const std::vector<s5run::variable> &args) override {
     ExecResult res;
 
+    timed_out_ = false;
+    deadline_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(script_timeout_ms_);
+    InterruptGuard interrupt_guard(this);
+
     JSValue eval_res = JS_Eval(ctx_.get(), script.data(), script.size(), "<script>", JS_EVAL_TYPE_GLOBAL);
     if (JS_IsException(eval_res)) {
-      res.error = "eval: " + take_exception();
+      res.error = execution_error("eval");
       return res;
     }
     JS_FreeValue(ctx_.get(), eval_res);
@@ -463,7 +469,7 @@ public:
     JS_FreeValue(ctx_.get(), fn);
 
     if (JS_IsException(call_res)) {
-      res.error = "call: " + take_exception();
+      res.error = execution_error("call");
       return res;
     }
 
@@ -475,6 +481,12 @@ public:
     }
     JS_FreeValue(ctx_.get(), call_res);
     return res;
+  }
+
+  void set_script_timeout_ms(int timeout_ms) override {
+    if (timeout_ms <= 0)
+      throw std::invalid_argument("script timeout must be positive");
+    script_timeout_ms_ = timeout_ms;
   }
 
   // Used by the trampolines.
@@ -693,11 +705,48 @@ private:
     return out;
   }
 
+  // Installs the interrupt handler for the duration of execute().
+  struct InterruptGuard {
+    QuickJSEngine *eng_;
+    explicit InterruptGuard(QuickJSEngine *eng) : eng_(eng) {
+      JS_SetInterruptHandler(eng_->rt_.get(), &QuickJSEngine::on_interrupt, eng_);
+    }
+    ~InterruptGuard() {
+      JS_SetInterruptHandler(eng_->rt_.get(), nullptr, nullptr);
+    }
+  };
+
+  // Called by QuickJS from the interpreter loop and the regexp engine.
+  static int on_interrupt(JSRuntime *, void *opaque) {
+    auto *self = static_cast<QuickJSEngine *>(opaque);
+    if (std::chrono::steady_clock::now() < self->deadline_)
+      return 0;
+    self->timed_out_ = true;
+    return 1;
+  }
+
+  // Always drains the pending exception (the interruption is uncatchable,
+  // so it must not leak into the next execute() on the same context).
+  // For a timeout the engine's "interrupted" message is replaced, but the
+  // stack (where the script was interrupted) is kept.
+  std::string execution_error(const char *stage) {
+    std::string exception_text = take_exception();
+    if (!timed_out_)
+      return std::string(stage) + ": " + exception_text;
+    std::string::size_type stack_start = exception_text.find('\n');
+    return "script execution timed out after " + std::to_string(script_timeout_ms_) + " ms"
+           + (stack_start == std::string::npos ? "" : exception_text.substr(stack_start));
+  }
+
   // -----------------------------------------------------------
   // Fields
   // -----------------------------------------------------------
   std::unique_ptr<JSRuntime, RuntimeDeleter> rt_;
   std::unique_ptr<JSContext, ContextDeleter> ctx_;
+
+  int script_timeout_ms_ = s5run::S5RUN_DEFAULT_SCRIPT_TIMEOUT_SEC * 1000;
+  std::chrono::steady_clock::time_point deadline_;
+  bool timed_out_ = false;
 
   std::map<std::string, CallbackHandler> simple_callbacks_;
   std::map<std::string, JsCallbackHandler> js_callbacks_;

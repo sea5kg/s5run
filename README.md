@@ -56,11 +56,12 @@ $ ./s5run help server
 s5run server - start the script server
 
 Usage:
-  ./s5run server --listen [host:]port [--threads N] [--queue] [--db PATH] [--ttl SECONDS]
+  ./s5run server --listen [host:]port [--threads N] [--timeout SECONDS] [--queue] [--db PATH] [--ttl SECONDS]
 
 Options:
   --listen [host:]port  listen address (default 0.0.0.0, e.g. --listen 7777 or --listen 0.0.0.0:7777)
   --threads N           worker threads (default: hardware concurrency, 1..1024)
+  --timeout SECONDS     max script execution time (default: 30, 1..86400)
   --queue               enable job queue (results stored in sqlite)
   --db PATH             job queue database (default s5run-queue.sqlite3)
   --ttl SECONDS         how long to keep job results (default 3600)
@@ -69,6 +70,7 @@ Options:
 Usage examples:
 - `./s5run server --listen 0.0.0.0:7777` - Start the script server on 7777 port
 - `./s5run server --listen 0.0.0.0:7777 --threads 8` - Start the script server on 7777 port and 8 threads
+- `./s5run server --listen 0.0.0.0:7777 --timeout 10` - Interrupt a script that runs longer than 10 seconds
 - `./s5run server --listen 7777 --queue --db /var/lib/s5run/queue.sqlite3 --ttl 7200` - Start the server with a persistent job queue
 
 ### s5run generate

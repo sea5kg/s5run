@@ -447,6 +447,34 @@ def test_callback_error(host, port):
     LOG.get_logger().info(" ... [PASS]")
 
 
+def test_script_timeout():
+    LOG.get_logger().info("-> Check script timeout...")
+    timeout_server = UtilsServer(LOG.get_logger(), [
+        S5RUN_BIN, "server", "--listen", "127.0.0.1:$(FREE_PORT)",
+        "--threads", "2", "--timeout", "1"
+    ])
+    timeout_server.start()
+    try:
+        sock = s5run_wire.connect("127.0.0.1", timeout_server.port())
+        s5run_wire.exec_script(sock, "function main() { while (true) {} }", "main", [])
+        started = time.time()
+        ok, err = s5run_wire.recv_exec_result(sock)
+        elapsed = time.time() - started
+        # print("  interrupted after %.1fs: %s" % (elapsed, err))
+        assert not ok, "expected a timeout, got %r" % (err,)
+        assert "timed out after 1000 ms" in err, err
+        assert elapsed < 10, "timeout took too long: %.1fs" % elapsed
+
+        # the connection stays usable after a timeout
+        s5run_wire.exec_script(sock, "function main() { return 'still alive'; }", "main", [])
+        ok, value = s5run_wire.recv_exec_result(sock)
+        assert ok and value == "still alive", (ok, value)
+        sock.close()
+    finally:
+        timeout_server.stop()
+    LOG.get_logger().info(" ... [PASS]")
+
+
 # ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
@@ -485,6 +513,7 @@ def main():
         test_queue("127.0.0.1", s5run_server.port())
         test_server_stats("127.0.0.1", s5run_server.port())
         test_callback_error("127.0.0.1", s5run_server.port())
+        test_script_timeout()
         test_cpp_gen_client("cpp98", s5run_server.port())
         test_cpp_gen_client("cpp11", s5run_server.port())
         test_py_gen_client(s5run_server.port())

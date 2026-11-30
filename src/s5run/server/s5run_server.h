@@ -36,6 +36,10 @@
 
 #pragma once
 
+#include <string>
+
+#include "s5run_globals.h"
+
 namespace s5run {
 
 class server {
@@ -50,10 +54,15 @@ public:
   // results are stored in sqlite and kept for ttl_seconds.
   void enable_queue(const std::string &db_path, int ttl_seconds);
 
+  // Max wall-clock time for one script (interactive and queued): a longer
+  // run is interrupted and reported as an error.
+  void set_script_timeout(int seconds);
+
 private:
   bool m_queue_enabled = false;
   std::string m_queue_db = "s5run-queue.sqlite3";
   int m_queue_ttl = 3600;
+  int m_script_timeout_sec = S5RUN_DEFAULT_SCRIPT_TIMEOUT_SEC;
 };
 
 } // namespace s5run

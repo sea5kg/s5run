@@ -116,7 +116,7 @@ private:
 
 class client_handler : public thread_pool_task {
 public:
-  client_handler(int fd, thread_pool *pool);
+  client_handler(int fd, thread_pool *pool, int script_timeout_ms);
   virtual void handle() override;
 
 private:
@@ -127,6 +127,7 @@ private:
 
   int m_fd;
   thread_pool *m_pool;
+  int m_script_timeout_ms;
   std::map<std::string, object_type_info> m_object_types;
 
   static std::vector<engine::object_property> parse_properties(wire::Reader &r,
@@ -173,8 +174,8 @@ private:
   std::vector<int> m_provider_fds;
 };
 
-client_handler::client_handler(int fd, thread_pool *pool)
-    : m_fd(fd), m_pool(pool) {
+client_handler::client_handler(int fd, thread_pool *pool, int script_timeout_ms)
+    : m_fd(fd), m_pool(pool), m_script_timeout_ms(script_timeout_ms) {
 
       };
 
@@ -193,6 +194,7 @@ void client_handler::handle() {
   std::shared_ptr<engine::IScriptEngine> eng;
   try {
     eng = engine::make_quickjs_engine();
+    eng->set_script_timeout_ms(m_script_timeout_ms);
   } catch (const std::exception &e) {
     std::fprintf(stderr, "engine init: %s\n", e.what());
     ::close(m_fd);
@@ -620,6 +622,10 @@ void server::enable_queue(const std::string &db_path, int ttl_seconds) {
   m_queue_ttl = ttl_seconds;
 }
 
+void server::set_script_timeout(int seconds) {
+  m_script_timeout_sec = seconds;
+}
+
 int server::run(const std::string &listen_address, int threads) {
 
   std::string host = "0.0.0.0";
@@ -676,9 +682,11 @@ int server::run(const std::string &listen_address, int threads) {
     return 1;
   }
 
-  std::printf("s5run listening on %s:%u, threads=%d\n", host.c_str(), listen_port, threads);
+  std::printf("s5run listening on %s:%u, threads=%d, script timeout=%ds\n",
+              host.c_str(), listen_port, threads, m_script_timeout_sec);
 
   thread_pool pool(threads);
+  const int script_timeout_ms = m_script_timeout_sec * 1000;
 
   std::unique_ptr<job_queue> queue;
   std::thread queue_worker;
@@ -690,7 +698,7 @@ int server::run(const std::string &listen_address, int threads) {
       return 1;
     }
     g_queue = queue.get();
-    queue_worker = std::thread([&queue]() {
+    queue_worker = std::thread([&queue, script_timeout_ms]() {
       int cleanup_counter = 0;
       while (!g_stop) {
         job_queue::job_info job;
@@ -711,6 +719,7 @@ int server::run(const std::string &listen_address, int threads) {
         }
         try {
           auto eng = engine::make_quickjs_engine();
+          eng->set_script_timeout_ms(script_timeout_ms);
           engine::ExecResult res = eng->execute(job.script, job.entry, args);
           if (res.ok) {
             wire::Writer w;
@@ -751,7 +760,7 @@ int server::run(const std::string &listen_address, int threads) {
     inet_ntop(AF_INET, &caddr.sin_addr, ip, sizeof(ip));
     std::printf("client %s:%u connected\n", ip, ntohs(caddr.sin_port));
 
-    pool.submit(std::make_shared<client_handler>(cfd, &pool));
+    pool.submit(std::make_shared<client_handler>(cfd, &pool, script_timeout_ms));
   }
 
   if (g_listen_fd >= 0)

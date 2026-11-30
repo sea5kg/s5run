@@ -199,6 +199,12 @@ if ok:  value                     (the entry return value)
 else:   str error                 (engine error with <script>:LINE:COL positions)
 ```
 
+A script that runs longer than the server's script timeout
+(`s5run server --timeout SECONDS`, default 30 s) is interrupted: the server
+answers `ok = 0` with the error `script execution timed out after <ms> ms`
+followed by the stack of the interruption point. The connection stays usable.
+Queued jobs (`M_JOB_SUBMIT`) are interrupted the same way and stored as failed.
+
 ## Callbacks
 
 While a script runs, the server calls back into the client (registered

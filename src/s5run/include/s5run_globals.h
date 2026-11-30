@@ -42,6 +42,8 @@ namespace s5run {
 
 constexpr int S5RUN_PROTOCOL_VERSION = 3;
 static constexpr int S5RUN_MAX_SERVER_THREADS = 1024;
+static constexpr int S5RUN_DEFAULT_SCRIPT_TIMEOUT_SEC = 30;
+static constexpr int S5RUN_MAX_SCRIPT_TIMEOUT_SEC = 86400;
 
 enum protocol_msg_type : uint8_t {
   M_EXEC_REQ = 0x01,      // client -> server: script, entry, args
